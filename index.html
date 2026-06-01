@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Pro Task Manager</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<style>
+:root{
+  --bg:#0b1220;
+  --card:#111a2e;
+  --accent:#4f46e5;
+  --text:#e5e7eb;
+  --muted:#9ca3af;
+  --danger:#ef4444;
+  --success:#22c55e;
+}
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  font-family:system-ui;
+}
+
+body{
+  background:var(--bg);
+  color:var(--text);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  min-height:100vh;
+  padding:20px;
+}
+
+.app{
+  width:100%;
+  max-width:800px;
+  background:var(--card);
+  padding:25px;
+  border-radius:16px;
+}
+
+.header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:20px;
+}
+
+h1{
+  font-size:22px;
+}
+
+input, select{
+  width:100%;
+  padding:12px;
+  margin-top:10px;
+  border-radius:10px;
+  border:none;
+  outline:none;
+}
+
+button{
+  padding:10px 12px;
+  border:none;
+  border-radius:10px;
+  cursor:pointer;
+  margin-top:10px;
+  font-weight:600;
+}
+
+.primary{ background:var(--accent); color:white; }
+.danger{ background:var(--danger); color:white; }
+.success{ background:var(--success); color:white; }
+
+.grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+}
+
+.task{
+  background:#0f172a;
+  padding:15px;
+  border-radius:12px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-top:10px;
+}
+
+.task small{
+  color:var(--muted);
+}
+
+.hidden{ display:none; }
+
+@media(max-width:600px){
+  .grid{ grid-template-columns:1fr; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+  <div class="header">
+    <h1>Pro Task Manager</h1>
+    <button class="danger hidden" id="logoutBtn" onclick="logout()">Logout</button>
+  </div>
+
+  <!-- AUTH -->
+  <div id="authBox">
+
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+
+    <div class="grid">
+      <button class="primary" onclick="signup()">Create Account</button>
+      <button class="primary" onclick="login()">Login</button>
+    </div>
+
+  </div>
+
+  <!-- APP -->
+  <div id="appBox" class="hidden">
+
+    <input id="taskInput" placeholder="Enter task title">
+
+    <select id="priority">
+      <option value="Low">Low Priority</option>
+      <option value="Medium">Medium Priority</option>
+      <option value="High">High Priority</option>
+    </select>
+
+    <input type="date" id="dueDate">
+
+    <button class="primary" onclick="addTask()">+ Add Task</button>
+
+    <div id="taskList"></div>
+
+  </div>
+
+</div>
+
+<script>
+
+/* ---------------- FIREBASE CONFIG ---------------- */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_AUTH_DOMAIN",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_STORAGE_BUCKET",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+let currentUser = null;
+
+/* ---------------- AUTH STATE ---------------- */
+auth.onAuthStateChanged(user => {
+  currentUser = user;
+
+  if(user){
+    document.getElementById("authBox").classList.add("hidden");
+    document.getElementById("appBox").classList.remove("hidden");
+    document.getElementById("logoutBtn").classList.remove("hidden");
+    loadTasks();
+  } else {
+    document.getElementById("authBox").classList.remove("hidden");
+    document.getElementById("appBox").classList.add("hidden");
+    document.getElementById("logoutBtn").classList.add("hidden");
+  }
+});
+
+/* ---------------- SIGNUP ---------------- */
+function signup(){
+  const email = emailVal();
+  const pass = passVal();
+
+  auth.createUserWithEmailAndPassword(email, pass)
+    .then(()=> alert("Account created"))
+    .catch(err=> alert(err.message));
+}
+
+/* ---------------- LOGIN ---------------- */
+function login(){
+  const email = emailVal();
+  const pass = passVal();
+
+  auth.signInWithEmailAndPassword(email, pass)
+    .catch(err=> alert(err.message));
+}
+
+/* ---------------- LOGOUT ---------------- */
+function logout(){
+  auth.signOut();
+}
+
+/* ---------------- ADD TASK ---------------- */
+async function addTask(){
+
+  if(!currentUser) return;
+
+  const task = document.getElementById("taskInput").value;
+  const priority = document.getElementById("priority").value;
+  const dueDate = document.getElementById("dueDate").value;
+
+  if(!task.trim()){
+    alert("Enter task");
+    return;
+  }
+
+  await db.collection("tasks").add({
+    uid: currentUser.uid,
+    task,
+    priority,
+    dueDate,
+    completed:false,
+    createdAt:Date.now()
+  });
+
+  document.getElementById("taskInput").value = "";
+  loadTasks();
+}
+
+/* ---------------- LOAD TASKS ---------------- */
+async function loadTasks(){
+
+  const list = document.getElementById("taskList");
+  list.innerHTML = "";
+
+  const snap = await db.collection("tasks")
+    .where("uid","==",currentUser.uid)
+    .orderBy("createdAt","desc")
+    .get();
+
+  snap.forEach(doc=>{
+
+    const t = doc.data();
+
+    const div = document.createElement("div");
+    div.className = "task";
+
+    div.innerHTML = `
+      <div>
+        <b style="text-decoration:${t.completed?'line-through':'none'}">
+          ${t.task}
+        </b><br>
+
+        <small>
+          ${t.priority} • ${t.dueDate || "No date"}
+        </small>
+      </div>
+
+      <div>
+        <button class="success" onclick="toggle('${doc.id}',${t.completed})">
+          ${t.completed ? "Undo" : "Done"}
+        </button>
+
+        <button class="danger" onclick="removeTask('${doc.id}')">
+          Delete
+        </button>
+      </div>
+    `;
+
+    list.appendChild(div);
+  });
+}
+
+/* ---------------- TOGGLE ---------------- */
+function toggle(id,status){
+  db.collection("tasks").doc(id).update({
+    completed: !status
+  }).then(loadTasks);
+}
+
+/* ---------------- DELETE ---------------- */
+function removeTask(id){
+  db.collection("tasks").doc(id).delete()
+    .then(loadTasks);
+}
+
+/* ---------------- HELPERS ---------------- */
+function emailVal(){
+  return document.getElementById("email").value;
+}
+
+function passVal(){
+  return document.getElementById("password").value;
+}
+
+</script>
+
+</body>
+</html>
